@@ -1,0 +1,176 @@
+# ============================================================
+# DOCKER COMPOSE — MongoDB + Mongo Express
+# ============================================================
+# Docker Compose lets us define and run MULTIPLE containers
+# with a single file. Instead of running long "docker run"
+# commands one by one, we describe everything here and just run:
+#
+#   docker compose up -d
+#
+# This file creates TWO services (containers):
+#   1. MongoDB       → The NoSQL database where we store our ETL data
+#   2. Mongo Express → A web interface to SEE and MANAGE MongoDB
+#
+# Think of it like this:
+#   - MongoDB is the "warehouse" where data lives.
+#   - Mongo Express is the "window" that lets you look inside.
+# ============================================================
+
+# NOTE: The "version" key (e.g., version: "3.8") used to be required
+# in older Docker Compose, but modern Docker (v2+) ignores it.
+# We omit it to avoid warnings. If you see old tutorials with
+# "version: 3.8", just know it's no longer needed.
+
+# ============================================================
+# SERVICES
+# ============================================================
+# "services" is where we define each container we want to run.
+# Each service listed here becomes a separate running container.
+# Docker will create an internal network so services can talk
+# to each other by name (e.g., "mongo" is a hostname).
+services:
+
+  # ──────────────────────────────────────────────────────────
+  # SERVICE 1: MongoDB
+  # ──────────────────────────────────────────────────────────
+  # MongoDB is a NoSQL database. Unlike MySQL which uses tables
+  # and rows, MongoDB stores data as "documents" (like JSON).
+  #
+  # Quick comparison:
+  #   SQL world:    Database  →  Tables       →  Rows
+  #   Mongo world:  Database  →  Collections  →  Documents
+  #
+  # A MongoDB "document" looks exactly like a Python dictionary:
+  #   { "place": "10km NE of Cancun", "magnitude": 4.5 }
+  # ──────────────────────────────────────────────────────────
+  # IMPORTANT: We name this service "mongo" (not "mongodb") because
+  # the Mongo Express Docker image has a built-in health check script
+  # that looks for a host called "mongo" by default. If we used a
+  # different name, Mongo Express would fail to connect on startup.
+  # This is a real-world lesson: always check the docs of the images
+  # you depend on to understand their default configurations.
+  mongo:
+
+    # "image" tells Docker which pre-built template to download.
+    # "mongo:7.0" means: the official MongoDB image, version 7.0.
+    # Docker Hub (hub.docker.com) hosts thousands of these images.
+    # First time you run this, Docker downloads it (~700MB).
+    image: mongo:7.0
+
+    # "container_name" gives our container a human-readable name.
+    # Without this, Docker assigns a random name like "quirky_tesla".
+    # This makes it easier to find in "docker ps" and logs.
+    container_name: mongodb_etl_lab
+
+    # "environment" sets configuration variables INSIDE the container.
+    # MongoDB reads these when it starts up to configure itself.
+    # It's like passing settings to a program before it runs.
+    environment:
+      # MONGO_INITDB_ROOT_USERNAME: creates an admin user.
+      # This user has full control over all databases.
+      MONGO_INITDB_ROOT_USERNAME: admin
+
+      # MONGO_INITDB_ROOT_PASSWORD: sets the admin password.
+      # IMPORTANT: In a real production system, NEVER use simple
+      # passwords like this. Use strong, randomly generated ones.
+      # We use a simple one here for learning purposes only.
+      MONGO_INITDB_ROOT_PASSWORD: password123
+
+    # "ports" maps a port on YOUR computer to a port INSIDE the container.
+    # Format: "host_port:container_port"
+    #
+    # 27017 is MongoDB's default port (like 3306 is for MySQL).
+    # After this, your Python scripts can connect to localhost:27017
+    # and Docker will route the traffic into the container.
+    ports:
+      - "27017:27017"
+
+    # "volumes" make data PERSISTENT (survive container restarts).
+    #
+    # Without volumes, ALL your data disappears when you stop
+    # the container — like RAM that clears when you turn off a PC.
+    #
+    # "mongodb_data:/data/db" means:
+    #   - "mongodb_data" is a named volume (Docker manages where it lives on disk)
+    #   - "/data/db" is the folder INSIDE the container where MongoDB stores data
+    #   - Docker links them so data written inside the container is saved outside it
+    volumes:
+      - mongodb_data:/data/db
+
+  # ──────────────────────────────────────────────────────────
+  # SERVICE 2: Mongo Express
+  # ──────────────────────────────────────────────────────────
+  # Mongo Express is a lightweight web-based admin panel for MongoDB.
+  # Think of it like phpMyAdmin, but for MongoDB.
+  #
+  # You open it in your browser to:
+  #   - See all databases and collections
+  #   - Browse individual documents
+  #   - Run simple queries
+  #   - Create or delete databases/collections
+  # ──────────────────────────────────────────────────────────
+  mongo-express:
+
+    # Official Mongo Express image from Docker Hub.
+    image: mongo-express:1.0
+
+    # A friendly name for this container.
+    container_name: mongo_express_etl_lab
+
+    # "depends_on" controls STARTUP ORDER.
+    # This tells Docker: "Start the mongo container FIRST,
+    # then start mongo-express AFTER."
+    # Why? Because Mongo Express needs MongoDB running to connect to it.
+    # Without this, Mongo Express might start first and crash.
+    depends_on:
+      - mongo
+
+    environment:
+      # These tell Mongo Express HOW to connect to MongoDB.
+      # The username and password MUST match what we set above.
+      ME_CONFIG_MONGODB_ADMINUSERNAME: admin
+      ME_CONFIG_MONGODB_ADMINPASSWORD: password123
+
+      # ME_CONFIG_MONGODB_SERVER: which host to connect to.
+      # "mongo" here is the SERVICE NAME we defined above — not a URL.
+      # Docker's internal network lets containers find each other by name.
+      # It's like saying: "Connect to the container called mongo."
+      ME_CONFIG_MONGODB_SERVER: mongo
+
+      # These are login credentials for the WEB INTERFACE itself.
+      # When you open http://localhost:8081, the browser will ask
+      # for these credentials before showing you the panel.
+      ME_CONFIG_BASICAUTH_USERNAME: admin
+      ME_CONFIG_BASICAUTH_PASSWORD: admin123
+
+    # Mongo Express runs its web server on port 8081.
+    # After this, open http://localhost:8081 in your browser.
+    ports:
+      - "8081:8081"
+
+    # "restart: always" tells Docker: if this container crashes,
+    # automatically restart it.
+    #
+    # Why do we need this? Mongo Express sometimes starts BEFORE
+    # MongoDB is fully ready to accept connections (depends_on only
+    # waits for the container to start, not for MongoDB to be ready).
+    # When that happens, Mongo Express crashes — but with "restart: always",
+    # Docker just restarts it, and the second attempt usually works.
+    restart: always
+
+# ============================================================
+# VOLUMES SECTION
+# ============================================================
+# Named volumes are declared here so Docker manages their storage.
+# Docker decides where on your disk to store the actual files.
+#
+# Benefits:
+#   - Data survives "docker compose down" (unless you add -v flag)
+#   - Docker handles permissions and cleanup
+#   - You can back up volumes with "docker volume" commands
+#
+# To DELETE all data and start fresh:
+#   docker compose down -v
+# ============================================================
+volumes:
+  mongodb_data:
